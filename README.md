@@ -2,6 +2,8 @@
 
 A lightweight, web-based scoreboard overlay designed for Volleyball broadcasts using OBS Studio. VolleyScore features a control panel for updating scores, sets, and service indicators in real-time, powered by a Flask-SocketIO server.
 
+> **User manual (Italian)**: a non-technical, operator- and OBS-oriented guide with screenshots is available as [Markdown](docs/manuale-utente.md) and [PDF](docs/manuale-utente.pdf).
+
 ## Motivation
 This tool was built for a local volleyball team to use during OBS-based livestreams, and as a way for me to learn and practice Flask, WebSockets (Socket.IO), simple frontend state management, and packaging with PyInstaller. It focuses on working, easy-to-use functionality rather than being a perfectly optimized or generalized solution.
 
@@ -103,7 +105,7 @@ The control panel also includes **live overlay previews** (in the Match and Team
    - **URL**: `http://localhost:8000/`
    - **Width**: `1050` (The board is 1000px wide, extra space prevents scrollbars)
    - **Height**: `300`
-   - **Custom CSS**: (Leave empty)
+   - **Custom CSS**: `body { background: transparent !important; }` (the page ships with a grey background; this makes the source transparent over the video)
 5. Click **OK**.
 
 #### Additional Overlay Views
@@ -136,7 +138,7 @@ The control panel also includes **live overlay previews** (in the Match and Team
 **Timeouts**:
 - **URL**: `http://localhost:8000/timeouts`
 - **Width**: `550`
-- **Height**: `200`
+- **Height**: `300`
 
 **Score History** (last 5 points):
 - **URL**: `http://localhost:8000/score_history`
