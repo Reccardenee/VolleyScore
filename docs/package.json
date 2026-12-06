@@ -1,0 +1,16 @@
+{
+  "name": "volleyscore-docs",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Tooling to capture screenshots and build the VolleyScore user manual",
+  "type": "module",
+  "scripts": {
+    "shots": "node tools/capture-screenshots.mjs",
+    "pdf": "node tools/build-pdf.mjs",
+    "build": "npm run shots && npm run pdf"
+  },
+  "devDependencies": {
+    "marked": "^15.0.0",
+    "playwright": "^1.62.1"
+  }
+}
