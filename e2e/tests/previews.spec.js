@@ -8,6 +8,7 @@ const PREVIEWS = [
   ['#preview-timer', '.timer-container', 'match'],
   ['#preview-timeouts', '.timeout-container', 'match'],
   ['#preview-history', '.history-container', 'match'],
+  ['#preview-substitution', '.sub-card', 'match'],
   ['#preview-formation', '.dual-wrapper', 'teams'],
 ];
 

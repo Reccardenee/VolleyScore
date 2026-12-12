@@ -344,7 +344,7 @@ def test_update_preserves_players_when_fields_not_sent(clean_state):
 def test_clean_overlay_routes(clean_state):
     for route in ["/", "/control_panel", "/scorebug_sets", "/match_timer", "/timeouts",
                   "/score_history", "/export_match", "/home_formation", "/away_formation",
-                  "/dual_formation"]:
+                  "/dual_formation", "/substitution"]:
         r = requests.get(f"{URL}{route}")
         assert r.status_code == 200, f"{route} returned {r.status_code}"
 
@@ -825,3 +825,326 @@ def test_keyboard_shortcuts_invalid_json_ignored(clean_state):
     r = post_update({"keyboardShortcuts": "not json{{"})
     assert r.status_code == 200
     assert get_state()["keyboardShortcuts"]["timer_toggle"] == "q"
+
+
+# ============================================
+# SUBSTITUTION GRAPHIC
+# ============================================
+
+def post_sub(data):
+    return post("/substitution_control", data)
+
+
+def trigger(**overrides):
+    data = {"action": "trigger", "team": "home", "type": "temporary",
+            "outName": "Esposito", "inName": "De Luca", "slot": "4", "duration": "0"}
+    data.update(overrides)
+    return post_sub(data)
+
+
+def set_lineup(team="home", names=("Rossi", "Bianchi", "Verdi", "Esposito", "Russo", "Ferrari")):
+    post_update({f"{team}P{i + 1}": n for i, n in enumerate(names)})
+
+
+def test_substitution_defaults(clean_state):
+    s = get_state()
+    assert s["substitution"]["visible"] is False
+    assert s["substitution"]["id"] == 0
+    assert s["substitutionLog"] == []
+
+
+def test_substitution_trigger_goes_on_air_and_is_logged(clean_state):
+    set_lineup()
+    post_update({"homeScore": 7, "awayScore": 5})
+    r = trigger()
+    assert r.status_code == 200
+    assert r.json() == {"status": "ok", "id": 1}
+    s = get_state()
+    sub = s["substitution"]
+    assert sub["visible"] is True
+    assert (sub["team"], sub["type"], sub["outName"], sub["inName"], sub["slot"]) == \
+        ("home", "temporary", "Esposito", "De Luca", 4)
+    entry = s["substitutionLog"][0]
+    assert entry["id"] == 1 and entry["set"] == 1
+    assert (entry["homeScore"], entry["awayScore"]) == (7, 5)
+    assert entry["returned"] is False
+
+
+def test_substitution_updates_lineup_slot(clean_state):
+    set_lineup()
+    trigger()
+    assert get_state()["homePlayers"] == ["Rossi", "Bianchi", "Verdi", "De Luca", "Russo", "Ferrari"]
+
+
+def test_substitution_can_leave_lineup_alone(clean_state):
+    set_lineup()
+    trigger(updateLineup="false")
+    assert get_state()["homePlayers"][3] == "Esposito"
+
+
+def test_substitution_without_slot_does_not_touch_lineup(clean_state):
+    set_lineup()
+    r = trigger(slot="", outName="Someone Else")
+    assert r.status_code == 200
+    assert get_state()["homePlayers"] == ["Rossi", "Bianchi", "Verdi", "Esposito", "Russo", "Ferrari"]
+
+
+def test_substitution_away_team_and_trimmed_names(clean_state):
+    set_lineup("away")
+    r = trigger(team="away", type="permanent", outName="  Esposito ", inName=" Nuovo  ")
+    assert r.status_code == 200
+    s = get_state()
+    assert s["substitution"]["team"] == "away"
+    assert s["substitution"]["inName"] == "Nuovo"
+    assert s["awayPlayers"][3] == "Nuovo"
+    assert s["homePlayers"] == [""] * 6
+
+
+def test_substitution_ids_increase(clean_state):
+    assert trigger().json()["id"] == 1
+    assert trigger(inName="B").json()["id"] == 2
+    assert trigger(inName="C").json()["id"] == 3
+    assert [e["id"] for e in get_state()["substitutionLog"]] == [1, 2, 3]
+
+
+@pytest.mark.parametrize("overrides", [
+    {"team": "nobody"},
+    {"team": ""},
+    {"type": "forever"},
+    {"type": "return"},          # server-generated only
+    {"outName": ""},
+    {"inName": "   "},
+    {"inName": "esposito"},      # same player (case-insensitive)
+    {"inName": "x" * 41},
+    {"slot": "0"},
+    {"slot": "7"},
+    {"slot": "x"},
+    {"duration": "-1"},
+    {"duration": "61"},
+    {"duration": "soon"},
+])
+def test_substitution_rejects_invalid_input(clean_state, overrides):
+    set_lineup()
+    r = trigger(**overrides)
+    assert r.status_code == 400
+    assert r.json()["status"] == "error"
+    s = get_state()
+    # Rejected as a whole: nothing logged, nothing on air, lineup untouched
+    assert s["substitutionLog"] == []
+    assert s["substitution"]["visible"] is False
+    assert s["homePlayers"][3] == "Esposito"
+
+
+def test_substitution_unknown_action_rejected(clean_state):
+    r = post_sub({"action": "explode"})
+    assert r.status_code == 400
+    assert post_sub({}).status_code == 400
+
+
+def test_substitution_pin_gate(clean_state):
+    set_pin()
+    r = trigger(pin="0000")
+    assert r.status_code == 403
+    assert get_state()["substitutionLog"] == []
+    assert post_sub({"action": "toggle", "pin": "0000"}).status_code == 403
+    r = trigger(pin="1234")
+    assert r.status_code == 200
+    assert len(get_state()["substitutionLog"]) == 1
+
+
+def test_substitution_return_restores_player_and_logs(clean_state):
+    set_lineup()
+    trigger()
+    r = post_sub({"action": "return", "id": "1", "duration": "0"})
+    assert r.status_code == 200
+    s = get_state()
+    assert s["homePlayers"][3] == "Esposito"
+    first, second = s["substitutionLog"]
+    assert first["returned"] is True
+    assert second["type"] == "return" and second["returnOf"] == 1
+    # Shown with the names swapped: the original player comes IN
+    assert (s["substitution"]["inName"], s["substitution"]["outName"]) == ("Esposito", "De Luca")
+    assert s["substitution"]["type"] == "return" and s["substitution"]["visible"] is True
+
+
+def test_substitution_return_only_once(clean_state):
+    trigger()
+    assert post_sub({"action": "return", "id": "1"}).status_code == 200
+    r = post_sub({"action": "return", "id": "1"})
+    assert r.status_code == 400
+    assert len(get_state()["substitutionLog"]) == 2
+
+
+def test_substitution_permanent_cannot_be_returned(clean_state):
+    trigger(type="permanent")
+    r = post_sub({"action": "return", "id": "1"})
+    assert r.status_code == 400
+    assert len(get_state()["substitutionLog"]) == 1
+
+
+@pytest.mark.parametrize("bad_id", ["99", "0", "x", ""])
+def test_substitution_return_unknown_id(clean_state, bad_id):
+    trigger()
+    assert post_sub({"action": "return", "id": bad_id}).status_code == 400
+
+
+def test_substitution_return_without_lineup_update(clean_state):
+    set_lineup()
+    trigger()
+    post_update({"homeP4": "Manual Edit"})
+    post_sub({"action": "return", "id": "1", "updateLineup": "false"})
+    assert get_state()["homePlayers"][3] == "Manual Edit"
+
+
+def test_substitution_show_hide_toggle(clean_state):
+    r = post_sub({"action": "show"})
+    assert r.status_code == 400  # nothing to show yet
+    trigger()
+    assert post_sub({"action": "hide"}).json()["visible"] is False
+    assert get_state()["substitution"]["visible"] is False
+    assert post_sub({"action": "show", "duration": "0"}).json()["visible"] is True
+    assert post_sub({"action": "toggle"}).json()["visible"] is False
+    assert post_sub({"action": "toggle", "duration": "0"}).json()["visible"] is True
+    # Hiding and re-showing never adds a log entry
+    assert len(get_state()["substitutionLog"]) == 1
+
+
+def test_substitution_auto_hides_after_duration(clean_state):
+    trigger(duration="1")
+    assert get_state()["substitution"]["visible"] is True
+    time.sleep(1.6)
+    s = get_state()
+    assert s["substitution"]["visible"] is False
+    # Hiding keeps the event, so "show last" still works
+    assert s["substitution"]["inName"] == "De Luca"
+
+
+def test_substitution_duration_zero_stays_on_air(clean_state):
+    trigger(duration="0")
+    time.sleep(1.6)
+    assert get_state()["substitution"]["visible"] is True
+
+
+def test_substitution_remembers_last_duration(clean_state):
+    trigger(duration="5")
+    assert get_state()["substitution"]["duration"] == 5
+    trigger(inName="B", duration="")
+    assert get_state()["substitution"]["duration"] == 5
+
+
+def test_substitution_new_trigger_is_not_hidden_by_old_timer(clean_state):
+    trigger(duration="1")
+    time.sleep(0.6)
+    trigger(inName="Second", duration="2")
+    time.sleep(0.8)  # the first timer's moment has passed
+    s = get_state()
+    assert s["substitution"]["visible"] is True and s["substitution"]["inName"] == "Second"
+    time.sleep(1.4)
+    assert get_state()["substitution"]["visible"] is False
+
+
+def test_substitution_manual_hide_cancels_timer(clean_state):
+    trigger(duration="1")
+    post_sub({"action": "hide"})
+    post_sub({"action": "show", "duration": "0"})  # on air again, no timer
+    time.sleep(1.6)
+    assert get_state()["substitution"]["visible"] is True
+
+
+def test_substitution_survives_score_updates(clean_state):
+    set_lineup()
+    trigger()
+    post_update({"homeScore": 3, "awayScore": 1})
+    s = get_state()
+    assert s["substitution"]["visible"] is True
+    assert len(s["substitutionLog"]) == 1
+    assert s["homePlayers"][3] == "De Luca"
+
+
+def test_substitution_game_reset_clears_log_and_takes_it_off_air(clean_state):
+    trigger()
+    post_update({"resetGame": "true", "homeScore": 0, "awayScore": 0})
+    s = get_state()
+    assert s["substitutionLog"] == []
+    assert s["substitution"]["visible"] is False
+    # The last substitution is gone too: "Show last" must not replay the
+    # previous match's names, which no longer match the cleared lineup
+    assert (s["substitution"]["inName"], s["substitution"]["outName"]) == ("", "")
+    assert s["substitution"]["id"] == 0
+    assert post_sub({"action": "show"}).status_code == 400
+
+
+def test_substitution_reset_config_clears_everything(clean_state):
+    trigger()
+    post("/reset_config")
+    s = get_state()
+    assert s["substitutionLog"] == []
+    assert s["substitution"]["visible"] is False
+    assert s["substitution"]["id"] == 0
+
+
+def test_substitution_set_completion_keeps_log(clean_state):
+    trigger()
+    post_update({"homeScore": 25, "awayScore": 20})
+    s = get_state()
+    assert s["currentSet"] == 2
+    assert len(s["substitutionLog"]) == 1 and s["substitutionLog"][0]["set"] == 1
+    trigger(inName="Set two")
+    assert get_state()["substitutionLog"][1]["set"] == 2
+
+
+def test_substitution_in_match_export(clean_state):
+    trigger()
+    data = requests.get(f"{URL}/export_match_json").json()
+    assert len(data["substitutions"]) == 1
+    assert data["substitutions"][0]["inName"] == "De Luca"
+
+
+def test_substitution_overlay_page_served(clean_state):
+    r = requests.get(f"{URL}/substitution")
+    assert r.status_code == 200
+    assert "SUBSTITUTION" in r.text
+
+
+def test_substitution_shortcut_default_present_even_for_old_configs(clean_state):
+    # clean_state imports a baseline written before this shortcut existed
+    s = get_state()
+    assert s["keyboardShortcuts"]["overlay_substitution"] == "ctrl+5"
+    assert s["keyboardShortcuts"]["home_point_plus"] == "1"
+
+
+def test_import_keeps_unbound_shortcuts_and_adds_new_default(clean_state):
+    cfg = {"homeName": "X", "awayName": "Y",
+           "keyboardShortcuts": {"timer_toggle": "q", "overlay_sets": ""}}
+    r = requests.post(f"{URL}/import_config",
+                      files={"configFile": ("c.json", json.dumps(cfg).encode(), "application/json")})
+    assert r.status_code == 200
+    ks = get_state()["keyboardShortcuts"]
+    assert ks["timer_toggle"] == "q"
+    assert ks["overlay_sets"] == ""            # deliberately unbound stays unbound
+    assert ks["overlay_substitution"] == "ctrl+5"
+
+
+def test_import_never_comes_back_on_air(clean_state):
+    cfg = {"homeName": "X", "awayName": "Y",
+           "substitution": {"id": 4, "visible": True, "team": "away", "type": "permanent",
+                            "outName": "A", "inName": "B", "slot": 2},
+           "substitutionLog": [{"id": 4, "team": "away", "type": "permanent",
+                                "outName": "A", "inName": "B"}, "junk"]}
+    r = requests.post(f"{URL}/import_config",
+                      files={"configFile": ("c.json", json.dumps(cfg).encode(), "application/json")})
+    assert r.status_code == 200
+    s = get_state()
+    assert s["substitution"]["visible"] is False
+    assert s["substitution"]["inName"] == "B"          # the event itself is kept
+    assert s["substitution"]["duration"] == 8           # missing keys get defaults
+    assert len(s["substitutionLog"]) == 1               # non-dict junk dropped
+    # ...and the next substitution continues the numbering
+    assert trigger().json()["id"] == 5
+
+
+def test_substitution_does_not_change_overlay_visibility_flags(clean_state):
+    trigger()
+    assert get_state()["overlayVisibility"] == {
+        "scorebug_sets": False, "timer": False, "timeouts": False, "score_history": False,
+    }

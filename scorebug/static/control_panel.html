@@ -920,6 +920,73 @@
     .preview-label a:hover {
       color: var(--accent-blue-hover);
     }
+    /* ============================================
+       SUBSTITUTION
+       ============================================ */
+    .sub-out-name {
+      margin-top: 8px;
+    }
+
+    .sub-options {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-top: 12px;
+    }
+
+    .sub-check,
+    .sub-duration {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.875rem;
+      color: var(--text-secondary);
+    }
+
+    .sub-check {
+      cursor: pointer;
+    }
+
+    .sub-duration .form-input {
+      width: 72px;
+      padding: 8px 10px;
+    }
+
+    .sub-hint {
+      color: var(--text-muted);
+      font-size: 0.75rem;
+      margin-top: 6px;
+    }
+
+    .sub-summary {
+      color: var(--text-secondary);
+      font-size: 0.8125rem;
+      margin: 16px 0 8px;
+    }
+
+    .sub-log li {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .sub-log .sub-names {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px 12px;
+    }
+
+    .sub-log .sub-in { color: var(--success); }
+    .sub-log .sub-out { color: var(--danger); }
+
+    .sub-log .sub-meta {
+      display: block;
+      color: var(--text-muted);
+      font-size: 0.75rem;
+    }
   </style>
 </head>
 <body>
@@ -1057,6 +1124,38 @@
         </div>
       </div>
 
+      <div class="card" id="substitutionCard">
+        <div class="card-title" data-i18n="sub.title">Substitution</div>
+        <div class="possession-row" style="margin-top: 0;">
+          <button class="btn possession-btn home active" id="subTeamHome" onclick="setSubTeam('home')">Home</button>
+          <button class="btn possession-btn away" id="subTeamAway" onclick="setSubTeam('away')">Away</button>
+        </div>
+        <div class="form-group" style="margin-top: 16px;">
+          <label class="form-label" for="subOut" data-i18n="sub.out">Player out</label>
+          <select class="form-input" id="subOut" onchange="syncSubOutName()"></select>
+          <input type="text" class="form-input sub-out-name" id="subOutName" maxlength="40" autocomplete="off" data-i18n-placeholder="sub.out.placeholder">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="subIn" data-i18n="sub.in">Player in</label>
+          <input type="text" class="form-input" id="subIn" maxlength="40" autocomplete="off" data-i18n-placeholder="sub.in.placeholder">
+        </div>
+        <div class="grid-2">
+          <button class="btn btn-primary" id="subTypeTemporary" onclick="setSubType('temporary')" data-i18n="sub.temporary">Temporary</button>
+          <button class="btn btn-secondary" id="subTypePermanent" onclick="setSubType('permanent')" data-i18n="sub.permanent">Permanent</button>
+        </div>
+        <div class="sub-options">
+          <label class="sub-check"><input type="checkbox" id="subUpdateLineup" checked> <span data-i18n="sub.update.lineup">Update lineup</span></label>
+          <label class="sub-duration"><span data-i18n="sub.duration">On air (s)</span> <input type="number" class="form-input" id="subDuration" value="8" min="0" max="60"></label>
+        </div>
+        <p class="sub-hint" data-i18n="sub.duration.hint">The graphic fades out on its own. 0 = stays until you hide it.</p>
+        <div class="grid-2" style="margin-top: 16px;">
+          <button class="btn btn-primary" id="subShowBtn" onclick="sendSubstitution()" data-i18n="sub.show">Show graphic</button>
+          <button class="btn btn-secondary" id="subToggleBtn" onclick="subControl('toggle')" disabled>Show last</button>
+        </div>
+        <div class="sub-summary" id="subSummary"></div>
+        <ul class="score-history-list sub-log" id="subLog"></ul>
+      </div>
+
       <div class="cards-2col">
         <div class="card">
           <div class="card-title" data-i18n="last.points">Last 5 Points</div>
@@ -1112,6 +1211,12 @@
             <div class="preview-label"><span data-i18n="preview.history">Score History</span><a href="/score_history" target="_blank" rel="noopener" data-i18n="open.new.tab">open in new tab</a></div>
             <div class="overlay-preview" id="preview-history-container">
               <iframe id="preview-history" src="/score_history" title="Score history preview"></iframe>
+            </div>
+          </div>
+          <div class="preview-item">
+            <div class="preview-label"><span data-i18n="preview.substitution">Substitution</span><a href="/substitution" target="_blank" rel="noopener" data-i18n="open.new.tab">open in new tab</a></div>
+            <div class="overlay-preview" id="preview-substitution-container">
+              <iframe id="preview-substitution" src="/substitution?preview=1" title="Substitution preview"></iframe>
             </div>
           </div>
         </div>
@@ -1294,6 +1399,10 @@
           <div class="obs-url">
             <span data-i18n="overlay.history">Score History</span>
             <code>/score_history</code>
+          </div>
+          <div class="obs-url">
+            <span data-i18n="sub.title">Substitution</span>
+            <code>/substitution</code>
           </div>
         </div>
       </div>
@@ -1609,6 +1718,9 @@
 
       // Score history
       updateScoreHistoryUI(state);
+
+      // Substitution
+      updateSubstitutionUI(state);
     }
 
     // ============================================
@@ -2252,6 +2364,220 @@
     });
 
     // ============================================
+    // SUBSTITUTION GRAPHIC
+    // ============================================
+    let subTeam = 'home';
+    let subType = 'temporary';
+    let subOutSignature = '';
+    let subLogSignature = '';
+
+    document.getElementById('subDuration').addEventListener('input', () => dirtyFields.add('subDuration'));
+
+    function paintSubSelectors() {
+      document.getElementById('subTeamHome').classList.toggle('active', subTeam === 'home');
+      document.getElementById('subTeamAway').classList.toggle('active', subTeam === 'away');
+      [['subTypeTemporary', 'temporary'], ['subTypePermanent', 'permanent']].forEach(([id, type]) => {
+        const el = document.getElementById(id);
+        el.classList.toggle('btn-primary', subType === type);
+        el.classList.toggle('btn-secondary', subType !== type);
+      });
+    }
+
+    function setSubTeam(team) {
+      subTeam = team;
+      paintSubSelectors();
+      renderSubOutOptions(true);
+    }
+
+    function setSubType(type) {
+      subType = type;
+      paintSubSelectors();
+    }
+
+    function subLineup() {
+      const players = lastState && (subTeam === 'home' ? lastState.homePlayers : lastState.awayPlayers);
+      return players || [];
+    }
+
+    // "Player out" lists the six lineup positions of the chosen team
+    function renderSubOutOptions(force) {
+      const select = document.getElementById('subOut');
+      if (!select || !lastState) return;
+      const players = subLineup();
+      const labels = [];
+      for (let i = 0; i < 6; i++) {
+        labels.push(t('sub.pos') + ' ' + (i + 1) + ' · ' + ((players[i] || '').trim() || '—'));
+      }
+      labels.push(t('sub.other'));
+      const signature = subTeam + '|' + labels.join('|');
+      // Never rebuild the list under the operator's finger
+      if (!force && (signature === subOutSignature || document.activeElement === select)) return;
+      const previous = select.value || '1';
+      select.innerHTML = '';
+      labels.forEach((label, i) => {
+        const option = document.createElement('option');
+        option.value = i < 6 ? String(i + 1) : '0';
+        option.textContent = label;
+        select.appendChild(option);
+      });
+      select.value = previous;
+      subOutSignature = signature;
+      syncSubOutName();
+    }
+
+    function selectedSubOut() {
+      const slot = parseInt(document.getElementById('subOut').value, 10) || 0;
+      const lineupName = slot ? String(subLineup()[slot - 1] || '').trim() : '';
+      return { slot, lineupName };
+    }
+
+    // A typed name is only needed when the lineup can't supply one
+    function syncSubOutName() {
+      const { slot, lineupName } = selectedSubOut();
+      document.getElementById('subOutName').style.display = (slot && lineupName) ? 'none' : '';
+    }
+
+    async function postSubstitution(formData) {
+      try {
+        const res = await fetch('/substitution_control', { method: 'POST', body: formData });
+        const result = await res.json();
+        if (result.status === 'error') {
+          showToast(tServer(result.message), 'error');
+          return null;
+        }
+        return result;
+      } catch (e) {
+        showToast(t('toast.update.failed'), 'error');
+        return null;
+      }
+    }
+
+    async function sendSubstitution() {
+      if (!isAuthenticated) { showToast(t('toast.enter.pin'), 'warning'); return; }
+      const { slot, lineupName } = selectedSubOut();
+      const outName = lineupName || document.getElementById('subOutName').value.trim();
+      const inName = document.getElementById('subIn').value.trim();
+      if (!outName || !inName) { showToast(t('toast.sub.names'), 'warning'); return; }
+
+      const formData = new FormData();
+      formData.append('action', 'trigger');
+      formData.append('team', subTeam);
+      formData.append('type', subType);
+      formData.append('outName', outName);
+      formData.append('inName', inName);
+      if (slot) formData.append('slot', slot);
+      formData.append('updateLineup', document.getElementById('subUpdateLineup').checked ? 'true' : 'false');
+      const duration = document.getElementById('subDuration').value.trim();
+      if (duration !== '') formData.append('duration', duration);
+      appendPin(formData);
+
+      if (await postSubstitution(formData)) {
+        document.getElementById('subIn').value = '';
+        document.getElementById('subOutName').value = '';
+        clearDirty(['subDuration']);
+      }
+    }
+
+    function subControl(action) {
+      if (!isAuthenticated) { showToast(t('toast.enter.pin'), 'warning'); return; }
+      const formData = new FormData();
+      formData.append('action', action);
+      appendPin(formData);
+      postSubstitution(formData);
+    }
+
+    function returnSubstitution(id) {
+      if (!isAuthenticated) { showToast(t('toast.enter.pin'), 'warning'); return; }
+      const formData = new FormData();
+      formData.append('action', 'return');
+      formData.append('id', id);
+      formData.append('updateLineup', document.getElementById('subUpdateLineup').checked ? 'true' : 'false');
+      const duration = document.getElementById('subDuration').value.trim();
+      if (duration !== '') formData.append('duration', duration);
+      appendPin(formData);
+      postSubstitution(formData);
+    }
+
+    function renderSubLog(state) {
+      const list = document.getElementById('subLog');
+      const log = (state.substitutionLog || []).slice(-8);
+      const signature = JSON.stringify([log, state.homeName, state.awayName, getLang()]);
+      if (signature === subLogSignature) return;
+      subLogSignature = signature;
+
+      list.innerHTML = '';
+      if (!log.length) {
+        const empty = document.createElement('li');
+        empty.style.color = 'var(--text-muted)';
+        empty.textContent = t('sub.none');
+        list.appendChild(empty);
+        return;
+      }
+      log.slice().reverse().forEach(entry => {
+        const li = document.createElement('li');
+
+        const info = document.createElement('div');
+        const names = document.createElement('div');
+        names.className = 'sub-names';
+        const inEl = document.createElement('span');
+        inEl.className = 'sub-in';
+        inEl.textContent = '▲ ' + entry.inName;
+        const outEl = document.createElement('span');
+        outEl.className = 'sub-out';
+        outEl.textContent = '▼ ' + entry.outName;
+        names.append(inEl, outEl);
+        const teamName = entry.team === 'away' ? (state.awayName || 'Away') : (state.homeName || 'Home');
+        const meta = document.createElement('span');
+        meta.className = 'sub-meta';
+        meta.textContent = [t('sub.set') + ' ' + entry.set, teamName, t('sub.' + entry.type)].join(' · ');
+        info.append(names, meta);
+        li.appendChild(info);
+
+        if (entry.type === 'temporary') {
+          if (entry.returned) {
+            const done = document.createElement('span');
+            done.className = 'sub-meta';
+            done.textContent = '✓ ' + t('sub.returned');
+            li.appendChild(done);
+          } else {
+            const back = document.createElement('button');
+            back.className = 'btn btn-sm btn-secondary';
+            back.textContent = '↩ ' + t('sub.return');
+            back.addEventListener('click', () => returnSubstitution(entry.id));
+            li.appendChild(back);
+          }
+        }
+        list.appendChild(li);
+      });
+    }
+
+    function updateSubstitutionUI(state) {
+      const sub = state.substitution || {};
+      setText('subTeamHome', state.homeName || 'Home');
+      setText('subTeamAway', state.awayName || 'Away');
+      renderSubOutOptions(false);
+      setField('subDuration', sub.duration !== undefined ? sub.duration : 8);
+
+      // One button: take the graphic off air, or bring the last one back
+      const toggle = document.getElementById('subToggleBtn');
+      toggle.textContent = t(sub.visible ? 'sub.hide' : 'sub.showLast');
+      toggle.disabled = !(sub.inName && sub.outName);
+      toggle.classList.toggle('btn-danger', !!sub.visible);
+      toggle.classList.toggle('btn-secondary', !sub.visible);
+
+      // Substitutions used by each team in the current set
+      const set = state.currentSet || 1;
+      const used = team => (state.substitutionLog || []).filter(e => e.team === team && e.set === set).length;
+      document.getElementById('subSummary').textContent =
+        t('sub.count') + ': ' + (state.homeName || 'Home') + ' ' + used('home') +
+        ' · ' + (state.awayName || 'Away') + ' ' + used('away');
+
+      renderSubLog(state);
+    }
+
+    paintSubSelectors();
+
+    // ============================================
     // KEYBOARD SHORTCUTS (configurable, persisted server-side)
     // ============================================
     const DEFAULT_SHORTCUTS = {
@@ -2274,6 +2600,7 @@
       overlay_timer: 'ctrl+2',
       overlay_timeouts: 'ctrl+3',
       overlay_history: 'ctrl+4',
+      overlay_substitution: 'ctrl+5',
       tab_match: 'alt+1',
       tab_teams: 'alt+2',
       tab_settings: 'alt+3',
@@ -2299,6 +2626,7 @@
       overlay_timer: 'Toggle Match Timer overlay',
       overlay_timeouts: 'Toggle Timeouts overlay',
       overlay_history: 'Toggle Score History overlay',
+      overlay_substitution: 'Toggle Substitution graphic',
       tab_match: 'Go to Match tab',
       tab_teams: 'Go to Teams tab',
       tab_settings: 'Go to Settings tab',
@@ -2458,6 +2786,7 @@
         case 'overlay_timer': toggleOverlay('timer'); break;
         case 'overlay_timeouts': toggleOverlay('timeouts'); break;
         case 'overlay_history': toggleOverlay('history'); break;
+        case 'overlay_substitution': subControl('toggle'); break;
         case 'tab_match': switchToTab('match'); break;
         case 'tab_teams': switchToTab('teams'); break;
         case 'tab_settings': switchToTab('settings'); break;
@@ -2518,6 +2847,11 @@
         updatePreviousSetsUI(collectPreviousSetSlots());
       }
       if (!awaitingCapture) renderShortcutList();
+      if (lastState) {
+        renderSubOutOptions(true);
+        subLogSignature = '';
+        updateSubstitutionUI(lastState);
+      }
     });
 
     // ============================================
@@ -2577,6 +2911,7 @@
       setupOverlayPreview('preview-timer-container', 'preview-timer', '.timer-container', 320, 220);
       setupOverlayPreview('preview-timeouts-container', 'preview-timeouts', '.timeout-container', 460, 240);
       setupOverlayPreview('preview-history-container', 'preview-history', '.history-container', 460, 380);
+      setupOverlayPreview('preview-substitution-container', 'preview-substitution', '.sub-card', 800, 250);
       setupOverlayPreview('preview-formation-container', 'preview-formation', '.dual-wrapper', 1800, 330);
     });
   </script>

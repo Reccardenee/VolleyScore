@@ -20,10 +20,12 @@ This tool was built for a local volleyball team to use during OBS-based livestre
   - **Match Timer** (`match_timer.html`): Elapsed match time overlay with start/pause/resume/reset controls.
   - **Timeouts** (`timeouts.html`): Timeout indicator overlay (2 per team per set).
   - **Score History** (`score_history.html`): Last 5 points overlay.
+  - **Substitution** (`substitution.html`): Player out / player in graphic. Triggered from the Match tab, it fades in, stays on air for a few seconds and takes itself off.
 - **Match Timer**: Manual start/pause/resume/reset from the Match tab. Auto-starts when the first point is scored. Elapsed time is tracked by the server and the display ticks from a server-reported baseline, so pausing freezes the clock exactly (no jumps from clock skew).
 - **Timeouts**: Track the 2 timeouts per team per set. Counts reset automatically when a new set starts.
 - **Score History**: Every point is recorded server-side; the overlays show the last 5. Full point-by-point history is available in the CSV match export.
-- **Match Export**: Export the full match (teams, sets, score history, timeouts, duration) as JSON or a point-by-point CSV.
+- **Substitutions**: Pick the team, the player leaving (from the lineup) and the player coming on, mark it **Temporary** (the player may come back) or **Permanent** (the type is not shown on the graphic; it drives the Return button and the export), and press **Show graphic**. The lineup (and so the formation overlays) is updated automatically, a temporary substitution can be reversed with one **Return** tap (the graphic is shown with the names swapped), and the panel counts the substitutions each team has used in the current set. Every substitution is kept in the match export.
+- **Match Export**: Export the full match (teams, sets, score history, timeouts, substitutions, duration) as JSON or a point-by-point CSV.
 - **Config Backup**: Export/import the full configuration (`config.json`) for backup or moving between machines.
 - **PIN Protection**: Optionally protect the control panel with a 4-digit PIN (set/changed in the Settings tab). The PIN gates score updates as well as the timer and timeout controls.
 - **Automatic Game Logic**:
@@ -95,7 +97,7 @@ Open your web browser and navigate to:
 
 Use this interface to change team names, update scores, manage sets, upload logos, and configure team colors.
 
-The control panel also includes **live overlay previews** (in the Match and Teams tabs): scaled-down, real-time copies of the scoreboard, sets, formation, timer, timeouts and score history overlays. They update instantly via the same WebSocket used by OBS, so you can track changes as you adjust the score. Previews are scaled to fit the panel width; previews on hidden tabs render automatically when you switch to their tab.
+The control panel also includes **live overlay previews** (in the Match and Teams tabs): scaled-down, real-time copies of the scoreboard, sets, formation, timer, timeouts, score history and substitution overlays (the substitution preview always shows the last substitution, or sample names, so you can check the look without putting anything on air). They update instantly via the same WebSocket used by OBS, so you can track changes as you adjust the score. Previews are scaled to fit the panel width; previews on hidden tabs render automatically when you switch to their tab.
 
 ### 2. Add to OBS Studio
 1. Open OBS Studio.
@@ -145,6 +147,12 @@ The control panel also includes **live overlay previews** (in the Match and Team
 - **Width**: `450`
 - **Height**: `350`
 
+**Substitution** (player out / player in):
+- **URL**: `http://localhost:8000/substitution`
+- **Width**: `1920`
+- **Height**: `300`
+- The left column takes the background color of the team logo (a logo on a solid color fills the whole column; a transparent logo keeps the navy column). The graphic is centered in the source and grows with the player names, up to the full 1920 width. It is only visible while a substitution is on air, so it can share a scene with the other overlays. Move/scale the source in OBS to place it.
+
 **Match Export** (downloads JSON/CSV, not an overlay):
 - **URL**: `http://localhost:8000/export_match`
 
@@ -182,6 +190,7 @@ While the control panel tab has focus, the whole match can be run from the keybo
 | Home / away timeout +1 | `U` / `I` |
 | Home / away timeout −1 | `Shift+U` / `Shift+I` |
 | Toggle sets / timer / timeouts / history overlays | `Ctrl+1` / `Ctrl+2` / `Ctrl+3` / `Ctrl+4` |
+| Hide the substitution graphic / bring the last one back | `Ctrl+5` |
 | Switch to Match / Teams / Settings tab | `Alt+1` / `Alt+2` / `Alt+3` |
 
 ### 3. Uploading Logos, Colors and Players
@@ -212,6 +221,7 @@ The server will also automatically increment sets when a team reaches 25 points 
 │   │   ├── match_timer.html      # Match timer overlay
 │   │   ├── timeouts.html         # Timeouts overlay
 │   │   ├── score_history.html    # Last 5 points overlay
+│   │   ├── substitution.html     # Substitution (player out / in) overlay
 │   │   ├── export_match.html     # Match export page
 │   │   ├── guide.html            # Operator guide with QR code
 │   │   ├── lucide.min.js         # Bundled offline icons

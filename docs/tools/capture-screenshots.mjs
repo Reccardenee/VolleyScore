@@ -197,6 +197,30 @@ async function main() {
       path: path.join(shotsDir, 'pannello-impostazioni.png'),
     });
     await page.reload({ waitUntil: 'networkidle' });
+    await page.evaluate(() => {
+      if (typeof setLang === 'function') setLang('it');
+    });
+
+    // --- Substitution: one on air, then the panel card ---------------------
+    // The lineup is left alone (updateLineup=false) so the teams screenshot
+    // and the formation overlay keep showing the same six players.
+    await page.click('.tab-btn[data-tab="match"]');
+    await page.request.post(`${BASE}/substitution_control`, {
+      form: {
+        action: 'trigger',
+        team: 'home',
+        type: 'temporary',
+        outName: 'Esposito',
+        inName: 'De Luca',
+        slot: '4',
+        duration: '0',
+        updateLineup: 'false',
+      },
+    });
+    await page.waitForTimeout(1200);
+    await page.locator('#substitutionCard').screenshot({
+      path: path.join(shotsDir, 'pannello-sostituzione.png'),
+    });
 
     // --- Export page -------------------------------------------------------
     const exportPage = await context.newPage();
@@ -227,6 +251,7 @@ async function main() {
       ['overlay-timer.png', '/match_timer', 400, 200],
       ['overlay-timeout.png', '/timeouts', 550, 300],
       ['overlay-storico.png', '/score_history', 450, 350],
+      ['overlay-sostituzione.png', '/substitution', 900, 340],
       ['overlay-formazioni.png', '/dual_formation', 1920, 1080],
     ];
     for (const [filename, url, width, height] of overlays) {

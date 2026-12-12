@@ -16,7 +16,7 @@ Alcuni box ricorrenti ti aiutano a distinguere le informazioni:
 
 > **Consiglio.** Una scorciatoia o un'abitudine che semplifica la giornata.
 
-Le etichette inglesi che compaiono nella grafica degli overlay — *SETS*, *POINTS*, *MATCH TIME*, *TIMEOUTS*, *LAST 5 POINTS* — fanno parte del disegno del tabellone e restano in inglese. Il pannello di controllo, invece, si può usare in italiano: in alto a destra trovi i pulsanti **EN** e **IT**.
+Le etichette inglesi che compaiono nella grafica degli overlay — *SETS*, *POINTS*, *MATCH TIME*, *TIMEOUTS*, *LAST 5 POINTS*, *SUBSTITUTION*, *IN*, *OUT* — fanno parte del disegno del tabellone e restano in inglese. Il pannello di controllo, invece, si può usare in italiano: in alto a destra trovi i pulsanti **EN** e **IT**.
 
 <div class="toc">
 <ul class="toc-list">
@@ -346,6 +346,37 @@ Non c'è un tasto “annulla” generale. Puoi però correggere quasi tutto:
 
 > **Attenzione.** Quando un set viene chiuso, il punteggio torna a `0–0` e il risultato viene registrato. Non è possibile “riaprire” il set con un semplice clic: meglio correggere subito, prima di andare avanti.
 
+### 7.9 Sostituzioni
+
+Quando un giocatore esce e un altro entra, nella scheda **Partita** trovi il riquadro **Sostituzione**, che manda in onda la grafica dedicata.
+
+<figure>
+  <img src="assets/manuale/pannello-sostituzione.png" alt="Riquadro Sostituzione nel pannello di controllo">
+  <figcaption>Il riquadro Sostituzione: squadra, chi esce, chi entra, tipo e durata.</figcaption>
+</figure>
+
+1. Scegli la **squadra** con i due pulsanti in alto.
+2. In **Giocatore che esce** scegli la posizione: l'elenco mostra la formazione inserita nella scheda **Squadre**. Se la posizione è vuota, o se scegli **Altro giocatore…**, compare una casella dove scrivere il nome.
+3. In **Giocatore che entra** scrivi il nome.
+4. Scegli il tipo: **Temporanea** (il giocatore uscito potrà rientrare) oppure **Definitiva** (non rientra). Il tipo non compare nella grafica: serve per il pulsante **Rientro** e per l'esportazione.
+5. Premi **Mostra grafica**.
+
+<figure class="compact">
+  <img src="assets/manuale/overlay-sostituzione.png" alt="Overlay della sostituzione con giocatore che entra, giocatore che esce e tipo">
+  <figcaption>L'overlay: in verde chi entra (<em>IN</em>), in rosso chi esce (<em>OUT</em>). La colonna a sinistra prende il colore di sfondo del logo della squadra.</figcaption>
+</figure>
+
+La grafica compare con una dissolvenza, resta in onda per i secondi indicati in **In onda (s)** (8 se non cambi nulla) e poi sparisce da sola. Con **0** resta in onda finché non premi **Nascondi grafica** oppure `Ctrl + 5`. Lo stesso pulsante, a grafica spenta, diventa **Mostra ultima** e rimanda in onda l'ultima sostituzione.
+
+Altre cose da sapere:
+
+- **Aggiorna formazione.** Se la casella è spuntata, il nuovo giocatore prende il posto di quello uscito nella formazione: le formazioni in onda (capitolo 14) si aggiornano da sole, senza riscrivere i nomi nella scheda **Squadre**.
+- **Rientro.** Sotto il riquadro c'è l'elenco delle ultime sostituzioni. Accanto a ogni sostituzione **temporanea** compare il pulsante **Rientro**: con un tocco il giocatore originale torna in formazione e in onda va la grafica con i nomi invertiti (entra chi era uscito). Ogni sostituzione temporanea può rientrare una sola volta.
+- **Contatore.** Sopra l'elenco vedi quante sostituzioni ha fatto ciascuna squadra nel set in corso. È solo un'informazione: il programma non blocca nulla.
+- **Due sostituzioni ravvicinate.** Se ne mandi una nuova mentre l'altra è ancora in onda, la grafica si cambia da sola con una breve dissolvenza.
+- **Nessun pulsante in Visualizzazione overlay.** Questa grafica non si accende e spegne come le altre: compare quando premi **Mostra grafica** e sparisce da sola.
+- **Esportazione e nuova partita.** Le sostituzioni vengono salvate nel file JSON dell'esportazione della partita. Quando azzeri la partita, l'elenco si svuota.
+
 ## 8. Le regole automatiche
 
 VolleyScore applica le regole base della pallavolo, così non devi ricordarti ogni volta cosa azzerare.
@@ -395,6 +426,7 @@ Le scorciatoie funzionano quando la scheda del pannello ha il focus. Vengono ign
 | Timeout casa / ospiti | `U` / `I` |
 | Togli timeout casa / ospiti | `Maiusc + U` / `Maiusc + I` |
 | Mostra/nascondi set, timer, timeout, storico | `Ctrl + 1` / `2` / `3` / `4` |
+| Nascondi la grafica Sostituzione / rimanda in onda l'ultima | `Ctrl + 5` |
 | Vai a Partita / Squadre / Impostazioni | `Alt + 1` / `2` / `3` |
 
 Tutte le combinazioni si possono cambiare in **Impostazioni → Scorciatoie da tastiera**. Se un tasto va in conflitto con una scorciatoia di OBS o del browser, cambialo da lì.
@@ -472,6 +504,7 @@ Se OBS gira **sullo stesso PC** di VolleyScore, usa `localhost`. Se gira su **un
 | Cronometro | `http://localhost:8000/match_timer` | 400 | 200 |
 | Timeout | `http://localhost:8000/timeouts` | 550 | 300 |
 | Ultimi 5 punti | `http://localhost:8000/score_history` | 450 | 350 |
+| Sostituzione | `http://localhost:8000/substitution` | 1920 | 300 |
 | Formazione casa | `http://localhost:8000/home_formation` | 960 | 1080 |
 | Formazione ospiti | `http://localhost:8000/away_formation` | 960 | 1080 |
 | Formazioni affiancate | `http://localhost:8000/dual_formation` | 1920 | 1080 |
@@ -649,7 +682,7 @@ Per spostare VolleyScore su un altro PC, copia l'intera cartella oppure esporta 
 
 ## 19. Glossario
 
-**Overlay** — La grafica sovrapposta al video: tabellone, set, timer, timeout, storico, formazioni.
+**Overlay** — La grafica sovrapposta al video: tabellone, set, timer, timeout, storico, formazioni, sostituzioni.
 
 **Sorgente browser** — Una specie di finestra web trasparente che OBS mostra sopra il video. È così che VolleyScore entra nella diretta.
 
@@ -688,6 +721,7 @@ Per spostare VolleyScore su un altro PC, copia l'intera cartella oppure esporta 
 | Cronometro | `/match_timer` | 400 | 200 |
 | Timeout | `/timeouts` | 550 | 300 |
 | Ultimi 5 punti | `/score_history` | 450 | 350 |
+| Sostituzione | `/substitution` | 1920 | 300 |
 | Formazione casa | `/home_formation` | 960 | 1080 |
 | Formazione ospiti | `/away_formation` | 960 | 1080 |
 | Formazioni affiancate | `/dual_formation` | 1920 | 1080 |
@@ -708,6 +742,7 @@ L'indirizzo completo si costruisce aggiungendo `http://localhost:8000` davanti a
 | Timeout casa / ospiti | `U` / `I` |
 | Togli timeout casa / ospiti | `Maiusc + U` / `Maiusc + I` |
 | Set / timer / timeout / storico | `Ctrl + 1` / `2` / `3` / `4` |
+| Grafica Sostituzione (nascondi / rimanda in onda) | `Ctrl + 5` |
 | Partita / Squadre / Impostazioni | `Alt + 1` / `2` / `3` |
 
 Le scorciatoie si possono cambiare in **Impostazioni → Scorciatoie da tastiera**. Se un tasto non funziona, controlla che il cursore sia nel pannello e che non ci sia una finestra di conferma aperta.

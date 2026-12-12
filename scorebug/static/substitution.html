@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VolleyScore Substitution</title>
+<link rel="icon" type="image/x-icon" href="/static/icon.ico">
+
+<link href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&display=swap" rel="stylesheet">
+<!-- Icons: Lucide, same as the scorebug -->
+<script src="/static/lucide.min.js"></script>
+<!-- Socket.IO Client -->
+<script src="/static/socket.io.min.js"></script>
+
+<style>
+:root {
+ --primary-blue: #142850;
+ --secondary-blue: #0a1f3c;
+ --accent-gold: #F0A500;
+ --secondary-gold: #B87B00;
+ --subtle-border-color: #2a406b;
+ --in-color: #22c55e;
+ --out-color: #ef4444;
+
+ /* Dynamic colors - set by JS for the team making the substitution */
+ --team-color: #0000FF;
+ --team-name-color: #4a90e2;
+}
+
+body {
+  background: rgba(0,0,0,0); /* Transparent for OBS */
+  margin: 0;
+  padding: 20px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 100vh;
+  font-family: Arial, sans-serif;
+  overflow: hidden;
+}
+
+/* --- CARD --- */
+.sub-card {
+  width: fit-content;
+  min-width: 760px;
+  max-width: 1880px; /* fits a 1920 canvas with the body padding */
+  border-radius: 20px;
+  overflow: hidden;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  transition: opacity 0.4s ease, transform 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.sub-card.hidden {
+  opacity: 0;
+  transform: translateY(30px);
+  pointer-events: none;
+  transition: opacity 0.4s ease, transform 0.4s ease;
+}
+
+/* --- HEADER (same look as the scorebug title row) --- */
+.sub-header {
+  background: linear-gradient(to bottom, var(--primary-blue), var(--secondary-blue));
+  border-bottom: 1px solid var(--subtle-border-color);
+  color: white;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.15), 0 2px 6px rgba(0, 0, 0, 0.6);
+  font-family: "Alfa Slab One", cursive;
+  font-size: 22px;
+  letter-spacing: 1px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 10px 25px;
+  white-space: nowrap;
+}
+
+.sub-header .sep {
+  width: 2px;
+  height: 22px;
+  background: var(--subtle-border-color);
+}
+
+.sub-team-name { color: var(--team-name-color); }
+
+/* --- BODY: logo | in/out rows --- */
+.sub-body { display: flex; }
+
+.sub-logo {
+  width: 150px;
+  flex: none;
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  background: linear-gradient(to bottom, var(--primary-blue), var(--secondary-blue));
+}
+
+/* The column takes the logo's own background color (set by JS from the logo's
+   corners), so a logo on a solid color fills the whole column. Logos with a
+   transparent background keep this navy gradient. */
+/* Vertical team color bar, like the scorebug logo column */
+.sub-logo::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 15px;
+  background: var(--team-color);
+}
+
+.sub-logo-img {
+  width: calc(100% - 15px); /* the 15px team color bar sits on the right edge */
+  height: 100%;
+  margin-right: 15px;
+  background-size: contain;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+.sub-rows {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.sub-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 100px;
+  transition: transform 0.6s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.5s ease;
+}
+
+.sub-row.in {
+  background:
+    linear-gradient(to right, rgba(34, 197, 94, 0.22), rgba(34, 197, 94, 0) 45%),
+    linear-gradient(to bottom, var(--primary-blue), var(--secondary-blue));
+  border-bottom: 1px solid var(--subtle-border-color);
+}
+
+.sub-row.out {
+  background:
+    linear-gradient(to right, rgba(239, 68, 68, 0.22), rgba(239, 68, 68, 0) 45%),
+    linear-gradient(to bottom, var(--primary-blue), var(--secondary-blue));
+}
+
+.sub-tag {
+  width: 170px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-family: "Alfa Slab One", cursive;
+  font-size: 28px;
+  letter-spacing: 2px;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
+}
+
+.sub-tag svg {
+  width: 38px;
+  height: 38px;
+  stroke-width: 3;
+}
+
+.sub-row.in .sub-tag { color: var(--in-color); }
+.sub-row.out .sub-tag { color: var(--out-color); }
+
+.sub-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis; /* only if a name outgrows the 1920 canvas */
+  padding: 10px 40px 10px 10px;
+  font-family: "Alfa Slab One", cursive;
+  font-size: 50px;
+  color: white;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.15), 0 2px 6px rgba(0, 0, 0, 0.6);
+  white-space: nowrap;
+}
+
+/* --- ENTRY ANIMATION: the two rows slide in one after the other --- */
+.sub-card.hidden .sub-row {
+  opacity: 0;
+  transform: translateX(-80px);
+  transition-duration: 0.25s;
+  transition-delay: 0s;
+}
+
+.sub-card:not(.hidden) .sub-row.in { transition-delay: 0.25s; }
+.sub-card:not(.hidden) .sub-row.out { transition-delay: 0.45s; }
+</style>
+</head>
+<body>
+
+<div class="sub-card hidden" id="subCard">
+  <div class="sub-header">
+    <span>SUBSTITUTION</span>
+    <span class="sep"></span>
+    <span class="sub-team-name" id="subTeamName">Home</span>
+  </div>
+  <div class="sub-body">
+    <div class="sub-logo" id="subLogoColumn"><div class="sub-logo-img" id="subLogo"></div></div>
+    <div class="sub-rows">
+      <div class="sub-row in">
+        <div class="sub-tag"><i data-lucide="arrow-up"></i><span>IN</span></div>
+        <div class="sub-name" id="subInName">-</div>
+      </div>
+      <div class="sub-row out">
+        <div class="sub-tag"><i data-lucide="arrow-down"></i><span>OUT</span></div>
+        <div class="sub-name" id="subOutName">-</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+window.onload = function() {
+  lucide.createIcons();
+};
+
+// ?preview keeps the graphic on screen (last substitution, or a sample) so the
+// control panel can show what it looks like without triggering anything.
+const PREVIEW = new URLSearchParams(location.search).has('preview');
+const SAMPLE = { id: 'sample', team: 'home', type: 'temporary', outName: 'Player Out', inName: 'Player In' };
+
+const socket = io();
+const card = document.getElementById('subCard');
+
+let onAirKey = null;   // id of the substitution currently painted, null when off air
+let swapping = false;  // a new substitution is replacing the one on air
+let swapTimer = null;
+
+socket.on('connect', function() {
+    fetch('/current').then(r => r.json()).then(updateGraphic);
+});
+
+socket.on('score_update', function(data) {
+    updateGraphic(data);
+});
+
+function applyTheme(data) {
+    const root = document.documentElement;
+    root.style.setProperty('--primary-blue', data.themeBgPrimary || '#142850');
+    root.style.setProperty('--secondary-blue', data.themeBgSecondary || '#0a1f3c');
+    root.style.setProperty('--accent-gold', data.themeAccent || '#F0A500');
+    root.style.setProperty('--secondary-gold', data.themeAccentSecondary || '#B87B00');
+    root.style.setProperty('--subtle-border-color', data.themeBorder || '#2a406b');
+}
+
+// Background color of a logo (its four corners agree and are opaque), or null.
+// Same-origin images only, which is what the server serves; any failure -> null.
+const logoColors = new Map();
+
+function sampleLogoColor(url) {
+    if (logoColors.has(url)) return Promise.resolve(logoColors.get(url));
+    return new Promise(resolve => {
+        const done = color => { logoColors.set(url, color); resolve(color); };
+        const img = new Image();
+        img.onload = () => {
+            try {
+                const size = 40;
+                const canvas = document.createElement('canvas');
+                canvas.width = canvas.height = size;
+                const ctx = canvas.getContext('2d', { willReadFrequently: true });
+                ctx.drawImage(img, 0, 0, size, size);
+                const corners = [[0, 0], [size - 1, 0], [0, size - 1], [size - 1, size - 1]]
+                    .map(([x, y]) => ctx.getImageData(x, y, 1, 1).data);
+                const [r, g, b] = corners[0];
+                const solid = corners.every(p => p[3] > 250 &&
+                    Math.abs(p[0] - r) < 24 && Math.abs(p[1] - g) < 24 && Math.abs(p[2] - b) < 24);
+                done(solid ? `rgb(${r}, ${g}, ${b})` : null);
+            } catch (e) {
+                done(null);
+            }
+        };
+        img.onerror = () => done(null);
+        img.src = url;
+    });
+}
+
+let logoUrl = null;
+function setLogo(url) {
+    if (url === logoUrl) return;
+    logoUrl = url;
+    const column = document.getElementById('subLogoColumn');
+    document.getElementById('subLogo').style.backgroundImage = `url('${url}')`;
+    column.style.background = logoColors.get(url) || '';
+    sampleLogoColor(url).then(color => {
+        if (url === logoUrl) column.style.background = color || '';
+    });
+}
+
+function paint(sub, data) {
+    const away = sub.team === 'away';
+    const root = document.documentElement;
+    root.style.setProperty('--team-color', (away ? data.awayColorPrimary : data.homeColorPrimary) || (away ? '#FF0000' : '#0000FF'));
+    root.style.setProperty('--team-name-color', away ? '#ef4444' : '#4a90e2');
+    document.getElementById('subTeamName').textContent = (away ? data.awayName : data.homeName) || (away ? 'Away' : 'Home');
+    setLogo(away ? data.awayLogo : data.homeLogo);
+    document.getElementById('subInName').textContent = sub.inName || '-';
+    document.getElementById('subOutName').textContent = sub.outName || '-';
+}
+
+function updateGraphic(data) {
+    applyTheme(data);
+
+    const sub = data.substitution || {};
+    const hasEvent = !!(sub.inName && sub.outName);
+    const live = PREVIEW ? true : (!!sub.visible && hasEvent);
+    const shown = (PREVIEW && !hasEvent) ? SAMPLE : sub;
+
+    if (!live) {
+        clearTimeout(swapTimer);
+        swapping = false;
+        onAirKey = null;
+        card.classList.add('hidden');
+        return;
+    }
+
+    if (swapping) return; // the new content is painted when the swap finishes
+
+    const key = String(shown.id);
+    if (onAirKey === null) {
+        // Coming on air
+        paint(shown, data);
+        onAirKey = key;
+        requestAnimationFrame(() => card.classList.remove('hidden'));
+    } else if (key !== onAirKey) {
+        // Another substitution while one is on air: out, repaint, back in
+        swapping = true;
+        card.classList.add('hidden');
+        swapTimer = setTimeout(() => {
+            paint(shown, data);
+            onAirKey = key;
+            swapping = false;
+            card.classList.remove('hidden');
+        }, 600);
+    } else {
+        // Same substitution: follow team name/logo/color/theme edits
+        paint(shown, data);
+    }
+}
+</script>
+</body>
+</html>

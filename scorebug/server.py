@@ -1,3 +1,4 @@
+import gevent
 import gevent.monkey
 gevent.monkey.patch_all()
 
@@ -67,6 +68,24 @@ DEFAULT_OVERLAY_VISIBILITY = {
     "score_history": False,
 }
 
+# Substitution graphic. Unlike the toggle overlays above it is event-driven:
+# triggering a substitution puts the graphic on air and it takes itself off
+# after `duration` seconds (0 = stays until hidden by hand). That is why its
+# flag lives in the "substitution" state and not in overlayVisibility.
+SUBSTITUTION_TYPES = ("temporary", "permanent")  # "return" is server-generated
+SUBSTITUTION_NAME_MAX = 40
+SUBSTITUTION_MAX_DURATION = 60
+DEFAULT_SUBSTITUTION = {
+    "id": 0,              # grows with every trigger; overlays use it to spot a new event
+    "visible": False,
+    "team": "home",
+    "type": "permanent",  # temporary | permanent | return
+    "outName": "",
+    "inName": "",
+    "slot": None,         # lineup position 1-6, None when the player was not in the lineup
+    "duration": 8,
+}
+
 # Configurable keyboard shortcuts (control panel). Combos are canonical:
 # modifiers in ctrl+shift+alt order, key lowercased ("space" for Space).
 DEFAULT_KEYBOARD_SHORTCUTS = {
@@ -89,6 +108,7 @@ DEFAULT_KEYBOARD_SHORTCUTS = {
     "overlay_timer": "ctrl+2",
     "overlay_timeouts": "ctrl+3",
     "overlay_history": "ctrl+4",
+    "overlay_substitution": "ctrl+5",
     "tab_match": "alt+1",
     "tab_teams": "alt+2",
     "tab_settings": "alt+3",
@@ -137,6 +157,10 @@ DEFAULT_SCORE = {
     "awayTimeouts": 2,
     # Score History (last 5 points)
     "scoreHistory": [],
+    # Substitution graphic: the event on air (or the last one) and the full
+    # per-match log of substitutions (cleared on game reset)
+    "substitution": dict(DEFAULT_SUBSTITUTION),
+    "substitutionLog": [],
 }
 
 def normalize_previous_set_slots(raw):
@@ -156,6 +180,29 @@ def normalize_previous_set_slots(raw):
             slots[i] = {"home": slot.get("home", 0), "away": slot.get("away", 0)}
     return slots
 
+def normalize_loaded_config(config):
+    """Fix up nested state after merging a saved/imported config over the defaults.
+
+    - keyboardShortcuts: a config saved by an older version lacks the shortcuts
+      added since, so merge key by key (an unbound key is "" and is kept).
+    - substitution: fill missing keys, and never come back on air after a
+      restart or an import.
+    """
+    shortcuts = dict(DEFAULT_KEYBOARD_SHORTCUTS)
+    if isinstance(config.get("keyboardShortcuts"), dict):
+        shortcuts.update(config["keyboardShortcuts"])
+    config["keyboardShortcuts"] = shortcuts
+
+    substitution = dict(DEFAULT_SUBSTITUTION)
+    if isinstance(config.get("substitution"), dict):
+        substitution.update(config["substitution"])
+    substitution["visible"] = False
+    config["substitution"] = substitution
+
+    log = config.get("substitutionLog")
+    config["substitutionLog"] = [e for e in log if isinstance(e, dict)] if isinstance(log, list) else []
+    return config
+
 def load_config():
     """Load configuration from file or return defaults."""
     config = json.loads(json.dumps(DEFAULT_SCORE))
@@ -167,6 +214,7 @@ def load_config():
         except Exception as e:
             print(f"Error loading config: {e}")
     config["previousSetScores"] = normalize_previous_set_slots(config.get("previousSetScores"))
+    normalize_loaded_config(config)
     return config
 
 def compute_timer_elapsed(state):
@@ -338,6 +386,13 @@ def scorebug_sets():
     Route for scorebug sets overlay (shows all set scores).
     """
     return app.send_static_file("scorebug_sets.html")
+
+@app.route("/substitution")
+def substitution_overlay():
+    """
+    Route for substitution overlay (player out / player in).
+    """
+    return app.send_static_file("substitution.html")
 
 @app.route("/home_formation")
 def home_formation():
@@ -658,6 +713,11 @@ def update():
     if is_game_reset:
         current_score["scoreHistory"] = []
         current_score["previousSetScores"] = [None] * 5
+        # A new match: no substitutions yet, nothing left on air and no stale
+        # names for "Show last" (the lineup they refer to is gone too)
+        current_score["substitutionLog"] = []
+        cancel_substitution_timer()
+        current_score["substitution"] = dict(DEFAULT_SUBSTITUTION)
     
     save_config(current_score)
     socketio.emit('score_update', current_score)
@@ -759,6 +819,179 @@ def timeout_control():
 
     return jsonify({"status": "ok"})
 
+# ============================================
+# SUBSTITUTION GRAPHIC
+# ============================================
+_substitution_hide_timer = None
+
+
+def cancel_substitution_timer():
+    """Drop a pending auto-hide (new trigger, manual hide, reset, import)."""
+    global _substitution_hide_timer
+    if _substitution_hide_timer is not None:
+        _substitution_hide_timer.kill(block=False)
+        _substitution_hide_timer = None
+
+
+def schedule_substitution_hide(sub_id, seconds):
+    """Take the graphic off air after `seconds` (0 = never, hidden by hand)."""
+    global _substitution_hide_timer
+    cancel_substitution_timer()
+    if seconds > 0:
+        _substitution_hide_timer = gevent.spawn_later(seconds, auto_hide_substitution, sub_id)
+
+
+def auto_hide_substitution(sub_id):
+    """Timer callback: hide the graphic, but only if it is still the same event."""
+    global _substitution_hide_timer
+    _substitution_hide_timer = None
+    sub = current_score.get("substitution", {})
+    if sub.get("visible") and sub.get("id") == sub_id:
+        sub["visible"] = False
+        save_config(current_score)
+        socketio.emit('score_update', current_score)
+
+
+def clean_player_name(raw):
+    """Trimmed player name, or None when it is empty or too long."""
+    name = (raw or "").strip()
+    if not name or len(name) > SUBSTITUTION_NAME_MAX:
+        return None
+    return name
+
+
+@app.route("/substitution_control", methods=["POST"])
+def substitution_control():
+    """
+    Endpoint for the substitution graphic.
+
+    action=trigger  team, type (temporary|permanent), outName, inName,
+                    optional slot (1-6), updateLineup (default true), duration
+    action=return   id of a temporary substitution: the original player comes
+                    back (the graphic is shown with the names swapped)
+    action=show|hide|toggle   re-show the last substitution / take it off air
+    Every trigger/return is appended to substitutionLog.
+    """
+    global current_score
+    form = request.form
+
+    # PIN verification - reject controls if PIN doesn't match
+    submitted_pin = form.get("pin", "")
+    current_pin = current_score.get("pin", "")
+    if current_pin and submitted_pin != current_pin:
+        return jsonify({"status": "error", "message": "Invalid PIN"}), 403
+
+    def error(message):
+        return jsonify({"status": "error", "message": message}), 400
+
+    action = form.get("action", "")
+    sub = current_score["substitution"]
+
+    # Seconds on air: the request wins, else the last one used
+    duration_raw = form.get("duration", "").strip()
+    if duration_raw:
+        duration = parse_int(duration_raw, 0, SUBSTITUTION_MAX_DURATION)
+        if duration is None:
+            return error("Invalid substitution request")
+    else:
+        duration = parse_int(sub.get("duration"), 0, SUBSTITUTION_MAX_DURATION)
+        if duration is None:
+            duration = DEFAULT_SUBSTITUTION["duration"]
+
+    if action in ("show", "hide", "toggle"):
+        if action == "toggle":
+            action = "hide" if sub.get("visible") else "show"
+        if action == "hide":
+            cancel_substitution_timer()
+            sub["visible"] = False
+        else:
+            if not (sub.get("inName") and sub.get("outName")):
+                return error("No substitution to show")
+            sub["visible"] = True
+            sub["duration"] = duration
+            schedule_substitution_hide(sub.get("id"), duration)
+        save_config(current_score)
+        socketio.emit('score_update', current_score)
+        return jsonify({"status": "ok", "visible": sub["visible"]})
+
+    if action not in ("trigger", "return"):
+        return error("Invalid substitution request")
+
+    log = current_score["substitutionLog"]
+    original = None
+    if action == "return":
+        return_id = parse_int(form.get("id"), 1)
+        original = next((e for e in log if e.get("id") == return_id), None) if return_id else None
+        if (original is None or original.get("type") != "temporary"
+                or original.get("returned")):
+            return error("Substitution cannot be returned")
+        team = original.get("team")
+        sub_type = "return"
+        out_name = clean_player_name(original.get("inName"))
+        in_name = clean_player_name(original.get("outName"))
+        slot = parse_int(original.get("slot"), 1, 6)
+    else:
+        team = form.get("team", "")
+        sub_type = form.get("type", "")
+        out_name = clean_player_name(form.get("outName"))
+        in_name = clean_player_name(form.get("inName"))
+        slot_raw = form.get("slot", "").strip()
+        slot = parse_int(slot_raw, 1, 6) if slot_raw else None
+        if (slot_raw and slot is None) or sub_type not in SUBSTITUTION_TYPES:
+            return error("Invalid substitution request")
+
+    if (team not in ("home", "away") or not out_name or not in_name
+            or out_name.casefold() == in_name.casefold()):
+        return error("Invalid substitution request")
+
+    # The player coming on takes the lineup position of the one going off, so
+    # the formation overlays stay right without retyping the lineup
+    if slot and form.get("updateLineup", "true") != "false":
+        players = current_score["homePlayers" if team == "home" else "awayPlayers"]
+        while len(players) < 6:
+            players.append("")
+        players[slot - 1] = in_name
+
+    if original is not None:
+        original["returned"] = True
+
+    new_id = max([sub.get("id", 0)] + [e.get("id", 0) for e in log
+                                       if isinstance(e.get("id"), int)]) + 1
+    entry = {
+        "id": new_id,
+        "timestamp": datetime.now().isoformat(timespec="seconds"),
+        "set": current_score.get("currentSet", 1),
+        "homeScore": current_score.get("homeScore", 0),
+        "awayScore": current_score.get("awayScore", 0),
+        "timerElapsed": round(compute_timer_elapsed(current_score), 1),
+        "team": team,
+        "type": sub_type,
+        "slot": slot,
+        "outName": out_name,
+        "inName": in_name,
+        "returned": False,
+    }
+    if original is not None:
+        entry["returnOf"] = original["id"]
+    log.append(entry)
+
+    current_score["substitution"] = {
+        "id": new_id,
+        "visible": True,
+        "team": team,
+        "type": sub_type,
+        "outName": out_name,
+        "inName": in_name,
+        "slot": slot,
+        "duration": duration,
+    }
+    schedule_substitution_hide(new_id, duration)
+
+    save_config(current_score)
+    socketio.emit('score_update', current_score)
+    return jsonify({"status": "ok", "id": new_id})
+
+
 @app.route("/export_config")
 def export_config():
     """
@@ -799,6 +1032,8 @@ def import_config():
         merged = json.loads(json.dumps(DEFAULT_SCORE))
         merged.update(config_data)
         merged["previousSetScores"] = normalize_previous_set_slots(config_data.get("previousSetScores"))
+        normalize_loaded_config(merged)
+        cancel_substitution_timer()
         current_score = merged
         save_config(current_score)
         socketio.emit('score_update', current_score)
@@ -819,6 +1054,7 @@ def reset_config():
     # Deep copy so nested structures (e.g. scoreHistory) are not shared with
     # DEFAULT_SCORE and mutated in place by later updates
     current_score = json.loads(json.dumps(DEFAULT_SCORE))
+    cancel_substitution_timer()
     save_config(current_score)
     socketio.emit('score_update', current_score)
 
@@ -862,6 +1098,7 @@ def export_match_json():
         },
         "homeTimeoutsUsed": 2 - current_score.get("homeTimeouts", 2),
         "awayTimeoutsUsed": 2 - current_score.get("awayTimeouts", 2),
+        "substitutions": current_score.get("substitutionLog", []),
         "matchDuration": match_duration
     }
 
