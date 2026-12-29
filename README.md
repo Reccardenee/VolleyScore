@@ -48,13 +48,11 @@ This tool was built for a local volleyball team to use during OBS-based livestre
 
 ## Quick Start (Using the EXE)
 
-This project is set up with GitHub Actions to automatically build a Windows executable.
+1. Download [VolleyScore for Windows (ZIP)](https://github.com/Reccardenee/VolleyScore/releases/download/1.0.2/VolleyScore-Scorebug.zip).
+2. Extract the ZIP and run `server.exe`.
+3. Allow the application through the firewall if prompted (needed to serve the web pages).
 
-1. Go to the **Actions** tab in this repository.
-2. Click on the latest successful **Build & Test** workflow run.
-3. Scroll down to the **Artifacts** section and download **VolleyScore-Scorebug**.
-4. Extract the zip file and run `server.exe`.
-5. Allow the application through the firewall if prompted (needed to serve the web pages).
+See [GitHub Releases](https://github.com/Reccardenee/VolleyScore/releases) for release notes and other versions.
 
 ## Running from Source
 
@@ -62,7 +60,7 @@ If you prefer to run the Python code directly:
 
 1. **Clone the repository**:
    ```bash
-   git clone https://github.com/YOUR_USERNAME/VolleyScore.git
+   git clone https://github.com/Reccardenee/VolleyScore.git
    cd VolleyScore
    ```
 
